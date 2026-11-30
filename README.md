@@ -1,176 +1,106 @@
-# PolygonMigration
+# Polygon Migration Tool
 
-## Overview
-PolygonMigration is a Django-based web application designed to facilitate the migration of programming problems and their test cases from the [Polygon](https://polygon.codeforces.com/) platform to a local database and Azure Blob Storage. It provides a user-friendly interface for staff users to fetch, review, tag, and migrate problems, as well as manage test cases and metadata.
+A Django app that copies a problem from [Polygon](https://polygon.codeforces.com/) into our own PostgreSQL
+database and uploads its test files to cloud storage (AWS S3 by default).
 
-## Features
-- **Polygon Integration:** Fetch problems and test cases directly from Polygon using API keys.
-- **Database Migration:** Store problem statements, metadata, and test cases in a PostgreSQL database.
-- **Azure Blob Storage:** Upload test cases to Azure Blob Storage for scalable storage and retrieval.
-- **Tagging & Metadata:** Add, search, and manage tags and difficulty levels for each problem.
-- **Admin Interface:** Manage users, problems, tags, and test cases via Django admin.
-- **Custom User Model:** Email-based authentication with extended user profile fields.
-- **Staff-Only Access:** Only staff users can access migration features.
+- How each button works, end to end: [DOCUMENTATION.md](DOCUMENTATION.md)
+- Problems I found and the edge-case answers: [ISSUES.md](ISSUES.md)
 
-## Workflow
-1. **Login:** Staff users log in via `/users/login/` using their email and password.
-2. **Fetch Problem:** Enter a Polygon Problem ID to fetch problem details and test cases.
-3. **Review & Tag:** Review the fetched problem, select difficulty, and add tags.
-4. **Migrate to Database:** Save the problem and metadata to the local database.
-5. **Migrate Test Cases:** Optionally, migrate test cases to the database and/or Azure Blob Storage.
-6. **View & Manage:** Use the admin interface for advanced management of problems, tags, and users.
+## Setup
 
-## Setup Instructions
-### 1. Prerequisites
-- Python 3.8+
-- PostgreSQL database
-- [Azure account](https://portal.azure.com/) with Blob Storage and an AAD application
-- Polygon API credentials
+You need Python 3.10+, Docker (for PostgreSQL and Redis), a Polygon API key and an S3 bucket.
 
-### 2. Clone the Repository
 ```bash
-git clone <repo-url>
-cd Polygon-migration/PolygonMigration
-```
+# 1. PostgreSQL (port 5433) and Redis (port 6380)
+docker compose up -d
 
-### 3. Create and Activate a Virtual Environment
-```bash
-python -m venv venv
-# On Windows:
-venv\Scripts\activate
-# On Unix/Mac:
-source venv/bin/activate
-```
+# 2. Python packages
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirement.txt
 
-### 4. Install Dependencies
-```bash
-pip install -r ../requirement.txt
-```
+# 3. Configuration
+cd PolygonMigration
+cp .env.example .env         # then fill in the Polygon and storage values
 
-### 5. Configure Environment Variables
-Copy `PolygonMigration/.env.example` to `PolygonMigration/.env`, beside `manage.py`, and configure the following variables:
-```env
-SECRET_KEY=your-django-secret-key
-DEBUG=True
-ALLOWED_HOSTS=localhost,127.0.0.1
-
-# Database
-DB_NAME=your_db_name
-DB_USER=your_db_user
-DB_PASSWORD=your_db_password
-DB_HOST=localhost
-DB_PORT=5432
-
-# Polygon API
-POLYGON_API_KEY=your_polygon_api_key
-POLYGON_API_SECRET=your_polygon_api_secret
-
-# Azure Blob Storage
-AZURE_STORAGE_ACCOUNT_URL=https://<your-storage-account>.blob.core.windows.net/
-AZURE_TENANT_ID=your-tenant-id
-AZURE_CLIENT_ID=your-client-id
-AZURE_USERNAME=your-azure-username
-AZURE_PASSWORD=your-azure-password
-AZURE_CONTAINER_NAME=your-container-name
-
-# Redis (optional, for caching)
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_PASSWORD=
-REDIS_SSL=False
-```
-
-### 6. Database Setup
-- Ensure PostgreSQL is running.
-- **If you have not set up the database and user yet, follow these steps:**
-
-  1. Open a terminal and access the PostgreSQL prompt (you may need to enter your system password):
-     ```bash
-     psql -U postgres
-     ```
-  2. Create a new database (replace `your_db_name` with your desired database name):
-     ```sql
-     CREATE DATABASE your_db_name;
-     ```
-  3. Create a new user (replace `your_db_user` and `your_db_password` with your desired username and password):
-     ```sql
-     CREATE USER your_db_user WITH PASSWORD 'your_db_password';
-     ```
-  4. Grant all privileges on the new database to the new user:
-     ```sql
-     GRANT ALL PRIVILEGES ON DATABASE your_db_name TO your_db_user;
-     ```
-  5. Exit the PostgreSQL prompt:
-     ```sql
-     \q
-     ```
-
-- Update your `.env` file with the database name, user, and password you just created.
-- Run migrations:
-```bash
+# 4. Database and admin user
 python manage.py migrate
-```
-
-### 7. Create a Superuser
-```bash
 python manage.py createsuperuser
+
+# 5. Run
+python manage.py runserver   # http://localhost:8000/
 ```
 
-### 8. Collect Static Files (for production)
+Two things that cost me time:
+
+- `.env` must be in `PolygonMigration/`, next to `manage.py`. In the repository root it is not read.
+- The app refuses to start if `POLYGON_API_KEY` or `POLYGON_API_SECRET` is missing, so fill `.env` before
+  running `migrate`.
+
+## Using it
+
+1. Log in at `/users/login/` with the superuser's email and password (staff accounts only).
+2. Enter the Polygon problem ID and click **Fetch Problem**.
+3. Pick a difficulty and tags, then click **Create/Update problem in Database**.
+4. Click **Migrate Test Description to Database** (below the test table).
+5. Click **Upload Test Cases to Cloud Storage**.
+
+Steps 4 and 5 are disabled until step 3 has been done once for that problem.
+
+The problem on Polygon needs a built package in state READY, and its tests must be in the testset
+named `tests`.
+
+## Cloud storage
+
+The provider is picked with `STORAGE_PROVIDER` in `.env`. All provider code is in
+`PolygonMigration/problems/storage.py` behind one class, `StorageBackend`. The migration code never imports
+boto3 or the Azure SDK directly.
+
+| `STORAGE_PROVIDER` | Variables |
+|---|---|
+| `s3` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME` |
+| `minio`, `r2` | same as `s3`, plus `AWS_S3_ENDPOINT_URL` |
+| `azure` | `AZURE_STORAGE_ACCOUNT_URL`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_USERNAME`, `AZURE_PASSWORD`, `AZURE_CONTAINER_NAME` |
+
+For S3, the IAM user needs `s3:PutObject`, `s3:ListBucket` and `s3:DeleteObject` on the bucket.
+
+I use S3 and tested that backend against a real bucket. The Azure class is the starter's Azure code moved
+behind the same interface. I do not have an Azure account, so that path is not tested against a real
+container.
+
+Files are written like this, where `problem_id` is the ID in our database (not the Polygon ID):
+
+```
+test_cases/{problem_id}/01      # input of test 1
+test_cases/{problem_id}/01.a    # expected output of test 1
+```
+
+To add another provider: subclass `StorageBackend`, implement `put_object` and `delete_prefix`, and add
+it to `PROVIDERS` in `storage.py`.
+
+### Checking an upload
+
+After step 5 the page shows how many tests were uploaded and the folder name. Open the bucket in the AWS
+console, go to `test_cases/<problem_id>/`, and open `01` and `01.a`. They should match test 1 on the page.
+
+## Tests
+
 ```bash
-python manage.py collectstatic
+cd PolygonMigration
+python manage.py test problems
 ```
 
-### 9. Run the Development Server
-```bash
-python manage.py runserver
+The tests use a fake Polygon client and a fake storage backend, so they need PostgreSQL but no Polygon,
+Redis or AWS access.
+
+## Layout
+
 ```
-
-Access the app at [http://localhost:8000/](http://localhost:8000/)
-
-## Usage
-- **Login:** Go to `/users/login/` and log in as a staff user.
-- **Main Interface:** Use the home page to fetch and migrate problems by Polygon ID.
-- **Admin Panel:** Access `/admin/` for advanced management.
-- **Migration:**
-  - Fetch a problem by Polygon ID.
-  - Select difficulty and tags.
-  - Migrate to the database.
-  - Migrate test cases to the database and/or Azure.
-
-## Environment Variables Reference
-| Variable                  | Description                                 |
-|--------------------------|---------------------------------------------|
-| SECRET_KEY                | Django secret key                           |
-| DEBUG                     | Django debug mode (True/False)              |
-| ALLOWED_HOSTS             | Comma-separated allowed hosts               |
-| DB_NAME                   | PostgreSQL database name                    |
-| DB_USER                   | PostgreSQL user                             |
-| DB_PASSWORD               | PostgreSQL password                         |
-| DB_HOST                   | PostgreSQL host                             |
-| DB_PORT                   | PostgreSQL port                             |
-| POLYGON_API_KEY           | Polygon API key                             |
-| POLYGON_API_SECRET        | Polygon API secret                          |
-| AZURE_STORAGE_ACCOUNT_URL | Azure Blob Storage account URL              |
-| AZURE_TENANT_ID           | Azure AD tenant ID                          |
-| AZURE_CLIENT_ID           | Azure AD application client ID              |
-| AZURE_USERNAME            | Azure username                              |
-| AZURE_PASSWORD            | Azure password                              |
-| AZURE_CONTAINER_NAME      | Azure Blob container name                   |
-| REDIS_HOST                | Redis host (optional)                       |
-| REDIS_PORT                | Redis port (optional)                       |
-| REDIS_PASSWORD            | Redis password (optional)                   |
-| REDIS_SSL                 | Redis SSL (optional, True/False)            |
-
-## Project Structure
-```
+docker-compose.yml        PostgreSQL and Redis for local development
+requirement.txt
 PolygonMigration/
-├── contents/         # Topic and content management
-├── problems/         # Polygon migration logic, models, views
-├── users/            # Custom user model and authentication
-├── static/           # Static files (CSS, JS, etc.)
-├── staticfiles/      # Collected static files (for production)
-├── logs/             # Log files
-├── manage.py         # Django management script
-├── PolygonMigration/ # Project settings and URLs
+    manage.py, .env.example
+    PolygonMigration/     settings and root URLs
+    problems/             the migration page, Polygon client, storage backends, models, tests
+    users/                email login and the custom user model
+    contents/             Topic model (only referenced by the user model)
 ```
