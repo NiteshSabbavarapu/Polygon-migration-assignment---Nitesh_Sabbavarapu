@@ -156,15 +156,16 @@ class PolygonAPI:
             if not packages:
                 raise Exception("No packages available for this problem")
             
-            # Find the latest package
+            # Find the latest package that finished building. A package that is still
+            # RUNNING or has FAILED cannot be downloaded (Polygon answers 400).
             latest_package = None
             for package in packages:
-                if package.get('type') == package_type:
+                if package.get('type') == package_type and package.get('state') == 'READY':
                     if not latest_package or package.get('revision', 0) > latest_package.get('revision', 0):
                         latest_package = package
             
             if not latest_package:
-                raise Exception(f"No {package_type} package found for this problem")
+                raise Exception(f"No READY {package_type} package found for this problem. Build a package on Polygon first.")
             
             package_id = latest_package['id']
             
