@@ -15,31 +15,43 @@
 
 **Severity**: Critical
 
-**Location**: The green Success box. Code: `problems/views.py:214-217`, `:535`, `problems/polygon_api.py:400-403`.
+**Location**: `problems/views.py:214-217`, `:535`; `problems/polygon_api.py:400-403`
 
-**Problem**: The success message is fixed text, it does not check what was really saved. My problem has a custom checker. On my machine the checker never compiled because `testlib.h` was missing, so only the `.cpp` file was uploaded. The page still said the checker "was also compiled and uploaded". Same thing with tests: a test with an empty answer is skipped, and a test that fails to download is saved as empty and then skipped. The message stays green with no count.
+**Description**:
+The success message is fixed text and never checks what was saved. My checker did not compile (`testlib.h` missing), only the `.cpp` got uploaded, and the page still said "compiled and uploaded".
 
-**Impact**: The user thinks the migration is complete, but a test or the checker is missing. A wrong solution can pass on the judge.
+**Impact**:
+- A test with an empty answer is skipped, same green message, no count
+- A test that fails to download is saved as empty and then skipped
+- Problem can go live with missing tests or no checker, so wrong solutions pass
 
-**Recommended improvement**: Show real numbers, like "9 of 10 saved, test 4 skipped" or "checker did not compile". If a test fails to download, stop and show an error instead of saving it as empty.
+**Suggested Fix**:
+Show real counts like "9 of 10 saved, test 4 skipped". Stop with an error when a test fails to download or the checker does not compile.
 
-**Priority rationale**: First, because the data is wrong and the user is told it is fine. In P2 and P3 the user can see the problem. Here he cannot.
+**Priority rationale**:
+First, because the data is wrong and the user is told it is fine. P2 and P3 can at least be seen.
 
 ---
 
-### [P2] Migrating a problem again leaves old data behind
+### [P2] Migrating again leaves old data behind
 
 **Severity**: High
 
-**Location**: "Migrate Test Description to Database" and the upload button. Code: `problems/views.py:501-534`, `:426-448`, `problems/polygon_api.py:668`.
+**Location**: `problems/views.py:426-448`, `:501-534`; `problems/polygon_api.py:668`
 
-**Problem**: On a second migration, the database step only overwrites existing rows one by one and never deletes the extra ones. The upload does the opposite, it deletes the whole folder and uploads again. In my test a problem went from 20 tests to 12. The database still had 20 rows and storage had 12. There is no confirm before the folder is deleted.
+**Description**:
+On re-migration the DB step overwrites rows by position and never deletes the extra ones. The upload deletes the whole folder first and then uploads. No confirm, no undo.
 
-**Impact**: The website and the judge show different tests for the same problem. If the upload fails in the middle, a live problem is left with missing tests.
+**Impact**:
+- 20 → 12 tests leaves 20 rows in DB and 12 tests in storage, so site and judge disagree
+- Upload failing in the middle leaves a live problem with missing tests
+- Slug is rebuilt from the title each time, so fixing a typo changes the link
 
-**Recommended improvement**: Delete the old rows and insert the new ones in one transaction. Upload to a new folder and switch only when all files are there. Show what will change before overwriting.
+**Suggested Fix**:
+Delete old rows and insert new ones in one transaction. Upload to a new folder and switch only when all files are there. Keep the slug fixed after first import.
 
-**Priority rationale**: It breaks problems that are already live, so it is above P3. It is below P1 because it needs a second migration and the extra rows can be seen in admin.
+**Priority rationale**:
+It breaks problems that are already live, so above P3. Below P1 because it needs a second migration and the extra rows show up in admin.
 
 ---
 
@@ -47,77 +59,93 @@
 
 **Severity**: Medium
 
-**Location**: Main page after Fetch, `problems/templates/problems/index.html:247-254`, `:314`.
+**Location**: `problems/templates/problems/index.html:207`, `:247-254`, `:314`
 
-**Problem**: A full migration needs three buttons after Fetch, and they are in different parts of the page. The test-case button is below the long test table. Its name is "Migrate Test Description to Database" but it saves inputs and outputs. The page never shows which steps were already run for a problem. Also the statement is shown with raw HTML tags, and the solution is shown only after the problem is saved.
+**Description**:
+Migration needs three buttons after Fetch, placed in different parts of the page. Nothing shows which ones were already run for a problem.
 
-**Impact**: A step gets missed and nobody knows. To check, you have to open admin and the bucket yourself.
+**Impact**:
+- Test-case button is below the long table and easy to miss
+- It is named "Migrate Test Description" but saves inputs and outputs
+- Statement shows raw HTML tags, solution appears only after saving to DB
+- To check a migration you have to open admin and the bucket yourself
 
-**Recommended improvement**: Show a small status box: problem saved or not, how many test rows, how many files in storage. Give the buttons clear names and keep them together.
+**Suggested Fix**:
+Add a small status box (problem saved, test rows, files in storage). Rename the buttons and keep them together.
 
-**Priority rationale**: Every user faces this on every migration, so it is in the top 3. It is third because it does not break data, it only makes mistakes easier.
+**Priority rationale**:
+Everyone faces it on every migration, so it is in the top 3. Third because it does not break data by itself.
 
 ---
 
 ## Code Issues
 
-### [C1] One function is doing everything
+### [C1] One 460-line view does everything
 
 **Severity**: High
 
-**Location**: `problems/views.py:89-553`, `problems/urls.py:7`. Copies at `views.py:233`, `:411`, `:490` and `problems/polygon_api.py:648`.
+**Location**: `problems/views.py:89-553` (`index()`)
 
-**Problem**: The whole app is one view of around 460 lines on one URL. It checks hidden form fields to know which button was pressed, then does fetch, save problem, tags, samples, test cases and upload in one big `try` block. Because nothing is separated, code is copied. The "get tests from Redis or Polygon" block is there four times and the solution lookup two times (`:156-184`, `:454-480`). Every click also runs the full fetch again. There is no Django form, validation is just `raise Exception`.
+**Description**:
+All four buttons post to `index()` and it branches on hidden form fields. Fetch, DB save and upload are all in one `try` block, and the fetch runs again on every click.
 
-**Impact**: To change one button you must read all of them, and a fix in one copy is easy to miss in the others. One action cannot be tested alone.
+**Impact**:
+- Changing one button can break another
+- No action can be tested alone
+- Copied code: solution fetch twice (`:156-184`, `:454-480`), "read cache or download" four times
+- Validation is plain `raise Exception` (`:321`, `:487`)
 
-**Recommended improvement**: One URL and one small view for each action. Move the real work into simple functions like `save_problem` and `save_test_cases`, and test those.
+**Suggested Fix**:
+One URL and small view per action, with the work in separate functions (fetch, save problem, save tests, upload). Use a Django form for validation.
 
-**Priority rationale**: First, because it makes every other fix harder. C2 and C3 can be fixed in one place, but with this view it is hard to find that place.
+**Priority rationale**:
+First, because every other fix has to be made inside this function.
 
 ---
 
-### [C2] `PolygonAPI` is many things in one class and it hides errors
+### [C2] `PolygonAPI` does too many jobs and hides errors
 
 **Severity**: High
 
-**Location**: `problems/polygon_api.py`, mainly `:96`, `:188`, `:311-312`, `:400-403`, `:696`, `:741`.
+**Location**: `problems/polygon_api.py:96`, `:188`, `:311-312`, `:400-403`, `:696`, `:741`
 
-**Problem**: This one class is the Polygon client, the Redis cache, the C++ compiler and the storage upload.
+**Description**:
+One class is the Polygon client, the Redis cache, the C++ compiler and the upload. Some methods raise on failure, others just return an empty list or `None`.
 
-- Errors are not handled the same way. Some methods raise, some return an empty list or `None`. So the caller cannot know if there are no tests or if Polygon was down.
-- No timeout on `requests.post` (`:96`, `:188`). If Polygon does not answer, the request hangs.
-- Redis connection code is pasted four times.
-- `delete_problem_test_case_cache` looks for the prefix `oj_dev_with_redis_storage_test_cases_` (`:696`), but the app writes `polygon_migration_test_cases_` (`:741`). So it never deletes anything.
-- Four methods are never called.
+**Impact**:
+- Caller can't tell "no tests" from "Polygon was down" (the reason for P1)
+- No timeout on `requests.post`, a slow Polygon call hangs the page
+- Cache-clear looks for `oj_dev_with_redis_storage_test_cases_*` but keys are `polygon_migration_test_cases_*`, so it deletes nothing
+- Redis connection code pasted four times, four methods never called
 
-**Impact**: You cannot change or test one job without the others. Failures become empty data, which is the reason for P1.
+**Suggested Fix**:
+Split into a Polygon client (with timeout, always raises), a cache class and a checker builder. Storage is already separate in `problems/storage.py`.
 
-**Recommended improvement**: Split into a `PolygonClient` with a timeout that always raises on failure, a `TestCaseCache`, and a separate checker builder. Storage is already separated in `problems/storage.py`.
-
-**Priority rationale**: It is the cause of P1 and the biggest file. It is second because it is easier to split after the view in C1 is broken up.
+**Priority rationale**:
+It causes P1 and blocks testing. Second because it is easier to split once C1 is done.
 
 ---
 
-### [C3] Test cases have no fixed ID and the same data is stored twice
+### [C3] Test cases have no fixed ID, same data stored twice
 
 **Severity**: High
 
-**Location**: `problems/models.py:58`, `:73`, `:104`, `:133-137`, `problems/views.py:501-534`.
+**Location**: `problems/models.py:58`, `:73`, `:104`, `:133-137`; `problems/views.py:501-534`
 
-**Problem**: The models do not protect the data.
+**Description**:
+A test row is matched only by position. `order` is not unique and Polygon's test number is not saved. Samples live in `SampleTestCase` and also in `is_sample`, and `test_case_count` is a separate number.
 
-- A test row has no identity. `order` is not unique and Polygon's test number is not stored, so rows are matched by position only.
-- Samples are stored in two places, the `SampleTestCase` table and the `is_sample` flag. Nothing keeps them the same.
-- `test_case_count` is a separate number. In my Q2 test it was 12 but the rows were 20.
-- `input` and `output` hold only 260 characters and nothing says they are cut.
-- `slug` is unique but made from the title, which is not unique (Q3).
+**Impact**:
+- After 20 → 12, `test_case_count` said 12 but there were 20 rows
+- Polygon test 3 was `order = 2` in DB and file `03` in storage
+- `input` / `output` hold 260 chars and nothing marks them as cut
+- Slug is unique but built from a non-unique title (Q3)
 
-**Impact**: The count, the rows and the samples can all say different things. Test 3 on Polygon was `order = 2` in the database and file `03` in storage.
+**Suggested Fix**:
+Save Polygon's test number and make it unique per problem. Keep samples in one place, count the rows instead of storing a number, rename the cut columns to `input_preview` / `output_preview`.
 
-**Recommended improvement**: Save Polygon's test number and make it unique per problem. Keep samples in one place and compute the count from the rows. Rename the cut columns to `input_preview` and `output_preview`.
-
-**Priority rationale**: It is the real cause of P2. It is third because it needs a database migration and cleanup of old rows, which is safer after C1 and C2.
+**Priority rationale**:
+It is the real cause of P2. Third because it needs a DB migration, safer after C1 and C2.
 
 ---
 
