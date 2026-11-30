@@ -127,12 +127,9 @@ POLYGON_API_SECRET = os.getenv("POLYGON_API_SECRET")
 if not POLYGON_API_KEY or not POLYGON_API_SECRET:
     raise Exception("POLYGON_API_KEY and POLYGON_API_SECRET must be set in the .env file")
 
-AZURE_STORAGE_ACCOUNT_URL = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
-AZURE_TENANT_ID = os.getenv("AZURE_TENANT_ID")
-AZURE_CLIENT_ID = os.getenv("AZURE_CLIENT_ID")
-AZURE_USERNAME = os.getenv("AZURE_USERNAME")
-AZURE_PASSWORD = os.getenv("AZURE_PASSWORD")
-AZURE_CONTAINER_NAME = os.getenv("AZURE_CONTAINER_NAME")
+# Storage provider: s3, minio, r2 or azure.
+# The provider's own credentials are read from the environment in problems/storage.py.
+STORAGE_PROVIDER = os.getenv("STORAGE_PROVIDER", "s3")
 
 REDIS_HOST = os.getenv("REDIS_HOST")
 REDIS_PORT = os.getenv("REDIS_PORT")
